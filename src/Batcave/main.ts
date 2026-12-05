@@ -15,6 +15,7 @@ import {
   type HttpClient,
   type PageLink,
   type PageRequestHandler,
+  type PageSection,
   type PagedSearchResult,
   type SearchForm,
   type SearchProvider,
@@ -26,7 +27,13 @@ import {
 import type { CheerioAPI } from "cheerio";
 
 import { JSON_ACCEPT, type ClientOptions } from "../../lib/client.ts";
-import { FilterReader, buildSearchForm, pageOf, type SectionSpec } from "../../lib/forms/index.ts";
+import {
+  FilterReader,
+  buildSearchForm,
+  pageOf,
+  toPageSections,
+  type SectionSpec,
+} from "../../lib/forms/index.ts";
 import {
   absolute as absoluteFrom,
   fetchHtml,
@@ -50,7 +57,7 @@ import {
 const info: SourceInfo = {
   id: "batcave",
   name: "Batcave",
-  version: "1.8.0",
+  version: "1.8.1",
   description: "Pulls comics from batcave.biz",
   website: BASE_URL,
   rating: CatalogRating.SAFE,
@@ -128,8 +135,25 @@ class BatcaveSource
     return buildSearchForm({ tags: GENRE_FIELD, tagsHeader: "Genre", includeSort: false });
   }
 
-  async willResolveSectionsForPage(_link: PageLink): Promise<void> {
-    await fetchHtml(this.http, BASE_URL);
+  /**
+   * batcave.biz sits behind its own bot gate. Loading every section here, one request at a
+   * time, means a challenge fails the whole page once (so solving it refreshes every section)
+   * and parallel requests can't hand back fresh unverified gate cookies over the solved one.
+   */
+  override async getSectionsForPage(_link: PageLink): Promise<PageSection[]> {
+    const home = await fetchHtml(this.http, `${BASE_URL}/`);
+    const catalogue = await fetchHtml(this.http, catalogueUrl(1));
+
+    const items: Record<string, Highlight[]> = {
+      [ListID.Popular]: parsePopularList(home),
+      [ListID.Catalogue]: parseReadedList(catalogue, "#dle-content .readed"),
+      [ListID.New]: parseLatestList(home),
+    };
+
+    return toPageSections(this.sections()).map((section) => ({
+      ...section,
+      items: items[section.id] ?? [],
+    }));
   }
 
   async search(request: SearchRequest): Promise<PagedSearchResult> {
