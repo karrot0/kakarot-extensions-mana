@@ -21,12 +21,12 @@
       "path": "Baozimh",
       "environment": "source",
       "intents": 102763528,
-      "hash": "047e1fcb047e1fcb047e1fcb047e1fcb047e1fcb047e1fcb047e1fcb047e1fcb"
+      "hash": "18c9691b18c9691b18c9691b18c9691b18c9691b18c9691b18c9691b18c9691b"
     },
     {
       "id": "batcave",
       "name": "Batcave",
-      "version": "1.8.0",
+      "version": "1.8.1",
       "description": "Pulls comics from batcave.biz",
       "website": "https://batcave.biz",
       "rating": 0,
@@ -42,7 +42,7 @@
       "path": "Batcave",
       "environment": "source",
       "intents": 102763528,
-      "hash": "3be2cb423be2cb423be2cb423be2cb423be2cb423be2cb423be2cb423be2cb42"
+      "hash": "146ce9f2146ce9f2146ce9f2146ce9f2146ce9f2146ce9f2146ce9f2146ce9f2"
     },
     {
       "id": "kakarotcomics",
@@ -63,7 +63,7 @@
       "path": "KakarotComics",
       "environment": "source",
       "intents": 10492937,
-      "hash": "4598064545980645459806454598064545980645459806454598064545980645"
+      "hash": "59e34fb959e34fb959e34fb959e34fb959e34fb959e34fb959e34fb959e34fb9"
     },
     {
       "id": "ocecomic",
@@ -84,7 +84,7 @@
       "path": "OceComic",
       "environment": "source",
       "intents": 2104328,
-      "hash": "0ec3f7e60ec3f7e60ec3f7e60ec3f7e60ec3f7e60ec3f7e60ec3f7e60ec3f7e6"
+      "hash": "230f3ec9230f3ec9230f3ec9230f3ec9230f3ec9230f3ec9230f3ec9230f3ec9"
     },
     {
       "id": "rawkuma",
@@ -105,7 +105,7 @@
       "path": "RawKuma",
       "environment": "source",
       "intents": 2104328,
-      "hash": "5e9733375e9733375e9733375e9733375e9733375e9733375e9733375e973337"
+      "hash": "72e27ca772e27ca772e27ca772e27ca772e27ca772e27ca772e27ca772e27ca7"
     },
     {
       "id": "rawotaku",
@@ -126,7 +126,7 @@
       "path": "RawOtaku",
       "environment": "source",
       "intents": 2104328,
-      "hash": "50e7358850e7358850e7358850e7358850e7358850e7358850e7358850e73588"
+      "hash": "65327edc65327edc65327edc65327edc65327edc65327edc65327edc65327edc"
     },
     {
       "id": "zipcomic",
@@ -147,7 +147,7 @@
       "path": "ZipComic",
       "environment": "source",
       "intents": 2098184,
-      "hash": "0c96651a0c96651a0c96651a0c96651a0c96651a0c96651a0c96651a0c96651a"
+      "hash": "20e1ae4820e1ae4820e1ae4820e1ae4820e1ae4820e1ae4820e1ae4820e1ae48"
     }
   ]
 }
