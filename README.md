@@ -27,7 +27,7 @@
 
 |                                                                             | Name          | Version | Language | Rating |
 | :-------------------------------------------------------------------------: | ------------- | ------- | -------- | ------ |
-|    <img src="assets/Batcave.png" width="28" height="28" alt="">    | Batcave       | 1.8.0   | English  | Safe   |
+|    <img src="assets/Batcave.png" width="28" height="28" alt="">    | Batcave       | 1.8.2   | English  | Safe   |
 | <img src="assets/KakarotComics.jpg" width="28" height="28" alt=""> | KakarotComics | 2.1.0   | English  | Mixed  |
 |   <img src="assets/OceComic.png" width="28" height="28" alt="">    | OceComic      | 1.3.0   | English  | Mixed  |
 |   <img src="assets/ZipComic.png" width="28" height="28" alt="">    | ZipComic      | 1.2.0   | English  | Mixed  |

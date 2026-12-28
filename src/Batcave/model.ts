@@ -81,11 +81,12 @@ export type RawChapter = {
 };
 
 export type ChapterPayload = {
+  news_id?: number;
   chapters?: RawChapter[];
+  xhash?: string;
 };
 
-export type ChapterDataResponse = {
-  success?: boolean;
-  error?: string;
-  data?: { images?: string[] };
+export type ReaderPayload = {
+  images?: string[];
+  pages?: number;
 };

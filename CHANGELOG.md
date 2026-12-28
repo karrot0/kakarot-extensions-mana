@@ -22,7 +22,21 @@ are UTC. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en
 ### 2026-10-23
 - Initial implementation.
 
-## Batcave (current: v1.8.0)
+## Batcave (current: v1.8.2)
+
+### 2026-12-28
+
+- Chapter pages are now loaded directly from the `/reader/<newsId>/<chapterId>` page's
+  `window.__DATA__` payload (sliced to `pages`) instead of the deprecated
+  `reader/getChapterData` AJAX endpoint, which began serving corrupted images.
+- Removed the hardcoded `x-requested-with: com.batcave.android` header, added trailing
+  slashes to search and catalogue pagination URLs, and upgraded latest-comics thumbnails
+  from `120x180` to `300x450`.
+
+### 2026-12-04
+
+- Home sections now load sequentially inside `getSectionsForPage`, so a bot-gate
+  challenge fails the page once and solving it refreshes every section together.
 
 ### 2026-10-17 — @mana-app/types 0.1.0
 

@@ -1,6 +1,6 @@
 import {
-  Body,
   CatalogRating,
+  CloudflareError,
   ContentRating,
   ContentType,
   DefinedLanguages,
@@ -26,7 +26,7 @@ import {
 } from "@mana-app/types";
 import type { CheerioAPI } from "cheerio";
 
-import { JSON_ACCEPT, type ClientOptions } from "../../lib/client.ts";
+import type { ClientOptions } from "../../lib/client.ts";
 import {
   FilterReader,
   buildSearchForm,
@@ -50,14 +50,14 @@ import {
   FilterID,
   GENRE_FIELD,
   ListID,
-  type ChapterDataResponse,
   type ChapterPayload,
+  type ReaderPayload,
 } from "./model.ts";
 
 const info: SourceInfo = {
   id: "batcave",
   name: "Batcave",
-  version: "1.8.1",
+  version: "1.8.2",
   description: "Pulls comics from batcave.biz",
   website: BASE_URL,
   rating: CatalogRating.SAFE,
@@ -79,13 +79,14 @@ class BatcaveSource
   readonly info = info;
   readonly config = config;
 
+  private readonly xhashByNewsId = new Map<string, string>();
+
   protected clientOptions(): ClientOptions {
     return {
       baseUrl: BASE_URL,
       requests: 10,
       intervalMs: 1_000,
       originFor,
-      headers: { "x-requested-with": "com.batcave.android" },
     };
   }
 
@@ -196,38 +197,60 @@ class BatcaveSource
 
   async getChapters(contentId: string): Promise<Chapter[]> {
     const url = contentUrl(contentId);
-    return parseChapters(await fetchHtml(this.http, url), url);
+    const payload = parseData<ChapterPayload>(await fetchHtml(this.http, url));
+    const newsId = payload?.news_id ? String(payload.news_id) : deriveNewsId(contentId);
+    const xhash = payload?.xhash ?? "";
+    if (newsId && xhash) this.xhashByNewsId.set(newsId, xhash);
+    return parseChapters(payload, newsId, url);
   }
 
   async getChapterData(contentId: string, chapterId: string): Promise<ChapterData> {
-    const newsId = /^(\d+)/.exec(contentId)?.[1];
+    const newsId = deriveNewsId(contentId);
     if (!newsId) {
       throw new Error(`Could not derive a news id from contentId "${contentId}"`);
     }
 
-    const response = await this.http.post(
-      `${BASE_URL}/engine/ajax/controller.php?mod=api&action=reader/getChapterData`,
-      Body.form({ news_id: newsId, chapter_id: chapterId }),
-      { headers: { referer: contentUrl(contentId), accept: JSON_ACCEPT } },
-    );
+    const cachedXhash = this.xhashByNewsId.get(newsId) ?? "";
+    let pages: ChapterPage[] = [];
+    let firstError: unknown;
 
-    response.requireOk();
-    let json: ChapterDataResponse | undefined;
     try {
-      json = await response.json<ChapterDataResponse>();
-    } catch {
-      throw new Error(`Chapter data for "${chapterId}" was not JSON (HTTP ${response.status})`);
-    }
-    if (json.success === false) {
-      throw new Error(json.error ?? "Chapter data request was rejected");
+      pages = await this.fetchReaderPages(newsId, chapterId, cachedXhash);
+    } catch (error) {
+      if (error instanceof CloudflareError) throw error;
+      firstError = error;
     }
 
-    const pages = parsePages(json.data?.images ?? []);
+    if (pages.length === 0 && !cachedXhash) {
+      const payload = parseData<ChapterPayload>(await fetchHtml(this.http, contentUrl(contentId)));
+      const freshXhash = payload?.xhash ?? "";
+      if (freshXhash) {
+        this.xhashByNewsId.set(newsId, freshXhash);
+        pages = await this.fetchReaderPages(newsId, chapterId, freshXhash);
+      }
+    }
+
     if (pages.length === 0) {
+      if (firstError !== undefined) throw firstError;
       throw new Error(`No pages returned for chapter "${chapterId}".`);
     }
 
     return { pages };
+  }
+
+  private async fetchReaderPages(
+    newsId: string,
+    chapterId: string,
+    xhash: string,
+  ): Promise<ChapterPage[]> {
+    const $ = await fetchHtml(this.http, readerUrl(newsId, chapterId, xhash));
+    const payload = parseData<ReaderPayload>($);
+    const rawImages = payload?.images ?? [];
+    const scopedImages =
+      typeof payload?.pages === "number" && payload.pages > 0
+        ? rawImages.slice(0, payload.pages)
+        : rawImages;
+    return parsePages(scopedImages);
   }
 
   getCoverTransport(): HttpClient {
@@ -254,11 +277,11 @@ function originFor(url: string): string {
 function searchUrl(title: string, page: number): string {
   const segments = ["search", encodeURIComponent(title)];
   if (page > 1) segments.push("page", String(page));
-  return `${BASE_URL}/${segments.join("/")}`;
+  return `${BASE_URL}/${segments.join("/")}/`;
 }
 
 function catalogueUrl(page: number): string {
-  return page > 1 ? `${BASE_URL}/comix/page/${page}` : `${BASE_URL}/comix/`;
+  return page > 1 ? `${BASE_URL}/comix/page/${page}/` : `${BASE_URL}/comix/`;
 }
 
 function genreUrl(genre: string): string {
@@ -267,6 +290,14 @@ function genreUrl(genre: string): string {
 
 function contentUrl(contentId: string): string {
   return `${BASE_URL}/${contentId.split("/").map(encodeURIComponent).join("/")}.html`;
+}
+
+function readerUrl(newsId: string, chapterId: string, xhash = ""): string {
+  return `${BASE_URL}/reader/${newsId}/${chapterId}${xhash}`;
+}
+
+function deriveNewsId(contentId: string): string | undefined {
+  return /^(\d+)/.exec(contentId)?.[1];
 }
 
 function contentIdFrom(href: string | undefined): string {
@@ -281,14 +312,14 @@ function contentIdFrom(href: string | undefined): string {
     .trim();
 }
 
-/**
- * Scans from `marker` for a balanced object/array, respecting string literals.
- * A lazy `/\{[\s\S]*?\}/` truncates at the first `}` inside a nested object.
- */
-function balancedJson(source: string, marker: string): string | undefined {
-  const from = source.indexOf(marker);
-  if (from < 0) return undefined;
+const DATA_ASSIGNMENT = /window\.__DATA__\s*=/g;
 
+/**
+ * Scans from `from` for a balanced object/array, respecting string literals.
+ * A lazy `/\{[\s\S]*?\}/` truncates at the first `}` inside a nested object,
+ * and stopping at the closing brace ignores any trailing `window.__DATA__` statements.
+ */
+function balancedJsonFrom(source: string, from: number): string | undefined {
   let start = -1;
   for (let i = from; i < source.length; i++) {
     const char = source[i];
@@ -296,6 +327,7 @@ function balancedJson(source: string, marker: string): string | undefined {
       start = i;
       break;
     }
+    if (!/\s/.test(char ?? "")) return undefined;
   }
   if (start < 0) return undefined;
 
@@ -334,16 +366,20 @@ function balancedJson(source: string, marker: string): string | undefined {
   return undefined;
 }
 
-function scriptJson<T>($: CheerioAPI, marker: string): T | undefined {
+function parseData<T>($: CheerioAPI): T | undefined {
   for (const element of $("script").toArray()) {
     const body = $(element).html() ?? "";
-    if (!body.includes(marker)) continue;
-    const region = balancedJson(body, marker);
-    if (!region) continue;
-    try {
-      return JSON.parse(region) as T;
-    } catch {
-      continue;
+    if (!body.includes("__DATA__")) continue;
+    DATA_ASSIGNMENT.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = DATA_ASSIGNMENT.exec(body)) !== null) {
+      const region = balancedJsonFrom(body, match.index + match[0].length);
+      if (!region) continue;
+      try {
+        return JSON.parse(region) as T;
+      } catch {
+        continue;
+      }
     }
   }
   return undefined;
@@ -426,7 +462,10 @@ function parseLatestList($: CheerioAPI): Highlight[] {
     results.push({
       id,
       title,
-      cover: absolute(imageSrc(unit.find(".latest__img img").first())),
+      cover: absolute(imageSrc(unit.find(".latest__img img").first())).replace(
+        "/120x180/",
+        "/300x450/",
+      ),
       subtitle: subtitle || undefined,
       contentRating: ContentRating.SAFE,
       webUrl: contentUrl(id),
@@ -478,8 +517,12 @@ function parseContent($: CheerioAPI, webUrl: string): Content {
   };
 }
 
-function parseChapters($: CheerioAPI, webUrl: string): Chapter[] {
-  const payload = scriptJson<ChapterPayload>($, "__DATA__");
+function parseChapters(
+  payload: ChapterPayload | undefined,
+  newsId: string | undefined,
+  fallbackUrl: string,
+): Chapter[] {
+  const xhash = payload?.xhash ?? "";
   const raw = (payload?.chapters ?? [])
     .filter((entry) => typeof entry.id === "number")
     .sort((a, b) => a.posi - b.posi);
@@ -491,7 +534,7 @@ function parseChapters($: CheerioAPI, webUrl: string): Chapter[] {
     date: parsePublishDate(entry.date) ?? new Date(0),
     language: DefinedLanguages.ENGLISH,
     title: entry.title?.trim() || `Chapter ${entry.posi}`,
-    webUrl,
+    webUrl: newsId ? readerUrl(newsId, String(entry.id), xhash) : fallbackUrl,
   }));
 }
 

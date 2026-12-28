@@ -5,7 +5,7 @@
   "homepage": "https://karrot0.github.io/kakarot-extensions-mana",
   "author": "Karrot",
   "scripts": {
-    "dev": "mana-dev serve --watch",
+    "dev": "mana-dev serve --watch --port 8081",
     "build": "mana-dev build",
     "postbuild": "node scripts/build-page.js",
     "lint": "oxlint src/ lib/ templates/",
