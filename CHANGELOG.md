@@ -22,7 +22,14 @@ are UTC. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en
 ### 2026-10-23
 - Initial implementation.
 
-## Batcave (current: v1.8.2)
+## Batcave (current: v1.8.3)
+
+### 2026-12-29
+
+- Chapter pages are now hydrated through `reader/getChapterData` with the reader page's
+  proof-of-work token (`rk`, `rn`, `rs`, `rp`, `hydrate: 1`). The static reader page still
+  embeds decoy image URLs whose files are scrambled; the hydrated response returns the
+  correct page images.
 
 ### 2026-12-28
 

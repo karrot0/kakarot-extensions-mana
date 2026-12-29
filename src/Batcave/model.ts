@@ -89,4 +89,18 @@ export type ChapterPayload = {
 export type ReaderPayload = {
   images?: string[];
   pages?: number;
+  rk?: string;
+  rp?: string;
+  rv?: number;
+  news_id?: number;
+  chapter_id?: number;
+};
+
+export type ReaderHydrationResponse = {
+  success?: boolean;
+  error?: string;
+  data?: {
+    images?: string[];
+    pages?: number;
+  };
 };

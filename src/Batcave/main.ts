@@ -1,4 +1,5 @@
 import {
+  Body,
   CatalogRating,
   CloudflareError,
   ContentRating,
@@ -24,9 +25,10 @@ import {
   type SourceInfo,
   type Tag,
 } from "@mana-app/types";
+import { sha256 } from "@noble/hashes/sha2.js";
 import type { CheerioAPI } from "cheerio";
 
-import type { ClientOptions } from "../../lib/client.ts";
+import { JSON_ACCEPT, type ClientOptions } from "../../lib/client.ts";
 import {
   FilterReader,
   buildSearchForm,
@@ -51,13 +53,14 @@ import {
   GENRE_FIELD,
   ListID,
   type ChapterPayload,
+  type ReaderHydrationResponse,
   type ReaderPayload,
 } from "./model.ts";
 
 const info: SourceInfo = {
   id: "batcave",
   name: "Batcave",
-  version: "1.8.2",
+  version: "1.8.3",
   description: "Pulls comics from batcave.biz",
   website: BASE_URL,
   rating: CatalogRating.SAFE,
@@ -243,14 +246,72 @@ class BatcaveSource
     chapterId: string,
     xhash: string,
   ): Promise<ChapterPage[]> {
-    const $ = await fetchHtml(this.http, readerUrl(newsId, chapterId, xhash));
+    const url = readerUrl(newsId, chapterId, xhash);
+    const $ = await fetchHtml(this.http, url);
     const payload = parseData<ReaderPayload>($);
-    const rawImages = payload?.images ?? [];
-    const scopedImages =
-      typeof payload?.pages === "number" && payload.pages > 0
-        ? rawImages.slice(0, payload.pages)
-        : rawImages;
-    return parsePages(scopedImages);
+    const rawImages = await this.resolveReaderImages(newsId, chapterId, payload, url);
+    return parsePages(rawImages);
+  }
+
+  private async resolveReaderImages(
+    newsId: string,
+    chapterId: string,
+    payload: ReaderPayload | undefined,
+    readerPageUrl: string,
+  ): Promise<string[]> {
+    if (!payload) return [];
+    const pages = positiveInt(payload.pages);
+    const rk = payload.rk ?? "";
+
+    if (rk && (payload.pages ?? 0) > 1) {
+      const response = await this.fetchHydratedChapter(newsId, chapterId, payload, readerPageUrl);
+      const hydratedPages = positiveInt(response.data?.pages) ?? pages;
+      return scopeImages(response.data?.images ?? [], hydratedPages);
+    }
+
+    return scopeImages(payload.images ?? [], pages);
+  }
+
+  private async fetchHydratedChapter(
+    newsId: string,
+    chapterId: string,
+    payload: ReaderPayload,
+    readerPageUrl: string,
+  ): Promise<ReaderHydrationResponse> {
+    const rk = payload.rk ?? "";
+    const rp = payload.rp === "e" ? "e" : "r";
+    const { rn, rs } = solveReaderProof(rk, rp, payload.rv ?? 11);
+
+    const response = await this.http.post(
+      CHAPTER_DATA_URL,
+      Body.json({
+        news_id: numericOrString(payload.news_id ?? newsId),
+        chapter_id: numericOrString(payload.chapter_id ?? chapterId),
+        rk,
+        rn,
+        rs,
+        rp,
+        hydrate: 1,
+      }),
+      { headers: { accept: JSON_ACCEPT, referer: readerPageUrl } },
+    );
+
+    response.requireOk();
+    let json: ReaderHydrationResponse | undefined;
+    try {
+      json = await response.json<ReaderHydrationResponse>();
+    } catch {
+      throw new Error(
+        `Chapter hydration for "${chapterId}" was not JSON (HTTP ${response.status})`,
+      );
+    }
+    if (json.success === false) {
+      throw new Error(json.error ?? "Chapter hydration request was rejected");
+    }
+    if (!Array.isArray(json.data?.images) || json.data.images.length === 0) {
+      throw new Error(`Chapter hydration for "${chapterId}" returned no images.`);
+    }
+    return json;
   }
 
   getCoverTransport(): HttpClient {
@@ -295,6 +356,8 @@ function contentUrl(contentId: string): string {
 function readerUrl(newsId: string, chapterId: string, xhash = ""): string {
   return `${BASE_URL}/reader/${newsId}/${chapterId}${xhash}`;
 }
+
+const CHAPTER_DATA_URL = `${BASE_URL}/engine/ajax/controller.php?mod=api&action=reader/getChapterData`;
 
 function deriveNewsId(contentId: string): string | undefined {
   return /^(\d+)/.exec(contentId)?.[1];
@@ -545,6 +608,50 @@ function parsePages(images: string[]): ChapterPage[] {
     if (url) pages.push({ url });
   }
   return pages;
+}
+
+function positiveInt(value: unknown): number | undefined {
+  const parsed = typeof value === "number" ? value : Number.parseInt(String(value), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function scopeImages(images: readonly string[], pages: number | undefined): string[] {
+  return pages ? images.slice(0, pages) : [...images];
+}
+
+function numericOrString(value: string | number): number | string {
+  return typeof value === "number" ? value : /^\d+$/.test(value) ? Number(value) : value;
+}
+
+const HEX = "0123456789abcdef";
+
+function randomHex(length: number): string {
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += HEX[Math.floor(Math.random() * HEX.length)] ?? "0";
+  }
+  return out;
+}
+
+function asciiBytes(value: string): Uint8Array {
+  const bytes = new Uint8Array(value.length);
+  for (let i = 0; i < value.length; i++) bytes[i] = value.charCodeAt(i) & 0xff;
+  return bytes;
+}
+
+function solveReaderProof(rk: string, rp: "e" | "r", rv: number): { rn: string; rs: string } {
+  const bits = Math.max(8, Math.min(14, positiveInt(rv) ?? 11));
+  const rn = randomHex(16);
+  const prefix = `${rk}|${rn}|${rp}|`;
+  for (let nonce = 0; ; nonce++) {
+    const digest = sha256(asciiBytes(prefix + nonce));
+    const word =
+      ((digest[0] ?? 0) << 24) |
+      ((digest[1] ?? 0) << 16) |
+      ((digest[2] ?? 0) << 8) |
+      (digest[3] ?? 0);
+    if (word >>> (32 - bits) === 0) return { rn, rs: String(nonce) };
+  }
 }
 
 export class Target extends BatcaveSource {}
